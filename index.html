@@ -1,0 +1,1593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#FAF6F0" />
+  <title>Vault — Less noise. Better banking.</title>
+  <meta name="description" content="Vault is a fictional demo bank: less noise, better banking." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23D97724'/%3E%3Ctext x='32' y='45' font-family='Arial' font-weight='800' font-size='38' text-anchor='middle' fill='white'%3EV%3C/text%3E%3C/svg%3E" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            cream: '#FAF6F0',
+            sand: '#F2ECE1',
+            line: '#E5DDD0',
+            espresso: '#2B180A',
+            accent: '#D97724',
+            sage: '#DCE5DF',
+            sagedeep: '#2F5A47'
+          },
+          fontFamily: {
+            display: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
+            sans: ['Inter', 'system-ui', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html { scroll-behavior: smooth; }
+    body { background: #FAF6F0; color: #2B180A; font-family: 'Inter', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; }
+    :focus-visible { outline: 2px solid #D97724; outline-offset: 2px; }
+    input[type=range] { accent-color: #D97724; }
+    @keyframes vFade { from { opacity: 0 } to { opacity: 1 } }
+    @keyframes vPop { from { opacity: 0; transform: translateY(8px) scale(.98) } to { opacity: 1; transform: none } }
+    @keyframes vSlide { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
+    .anim-fade { animation: vFade .18s ease-out both }
+    .anim-pop { animation: vPop .22s ease-out both }
+    .anim-slide { animation: vSlide .22s ease-out both }
+    .card-sheen::after { content: ''; position: absolute; inset: 0; background: radial-gradient(120% 80% at 100% 0%, rgba(217,119,36,.28), transparent 55%); pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <noscript>Vault needs JavaScript to run this demo.</noscript>
+
+  <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+
+  <script type="text/babel" data-presets="react">
+    const { useState, useEffect, useMemo, useRef, useCallback, createContext, useContext } = React;
+
+    /* =====================================================================
+       CONSTANTS & HELPERS
+    ===================================================================== */
+    const DB_KEY = 'vault_demo_db_v1';
+    const SESSION_KEY = 'vault_demo_session_v1';
+    const REVIEW_LIMIT = 5000;
+    const OTP = '123456';
+    const CREDS = {
+      customer: { email: 'userDemoApp@testrigor-mail.com', password: 'userDemoPassword123' },
+      admin: { email: 'adminDemoApp@testrigor-mail.com', password: 'adminDemoPassword123' }
+    };
+    const ACCT = {
+      checking: { name: 'Everyday Checking', mask: '•••• 2201' },
+      savings: { name: 'High-Yield Savings', mask: '•••• 7730' }
+    };
+    const USER_ORDER = ['alex', 'jordan', 'maya', 'liam'];
+    const MERCHANTS = [
+      ['Corner Market', 'Groceries'],
+      ['Blue Bottle Coffee', 'Dining'],
+      ['Uber Trip', 'Transport'],
+      ['Apple Store', 'Shopping'],
+      ['AMC Theatres', 'Entertainment']
+    ];
+    const BAR_COLORS = ['#2B180A', '#D97724', '#7FA391', '#B8946A', '#9A8B78', '#C8553D'];
+
+    const nf = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+    const money = (n) => nf.format(Number(n) || 0);
+    const signed = (n) => (n >= 0 ? '+' : '−') + money(Math.abs(n));
+    const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+    const clone = (o) => JSON.parse(JSON.stringify(o));
+    const rnd = () => Math.random().toString(36).slice(2, 10);
+    const newRef = () => 'VLT-' + Math.floor(10000000 + Math.random() * 89999999);
+    const fmtDate = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const fmtDateTime = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const fmtShort = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const dateOffset = (days, hour = 10, min = 0) => {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      d.setHours(hour, min, 0, 0);
+      return d.toISOString();
+    };
+
+    const inputCls = 'w-full rounded-xl border border-line bg-white px-4 py-3 text-sm text-espresso placeholder:text-espresso/40 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:bg-sand disabled:text-espresso/50';
+    const labelCls = 'mb-1.5 block text-xs font-semibold uppercase tracking-wide text-espresso/60';
+    const btnBase = 'inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold transition disabled:opacity-50';
+    const btnPrimary = btnBase + ' bg-espresso text-white hover:bg-[#42250f]';
+    const btnAccent = btnBase + ' bg-accent text-white hover:bg-[#c26a1d]';
+    const btnSecondary = btnBase + ' border border-line bg-white text-espresso hover:bg-sand';
+    const btnGhost = btnBase + ' text-espresso hover:bg-sand';
+    const btnDanger = btnBase + ' border border-[#E8B7A8] bg-[#FBEAE4] text-[#9B2C1C] hover:bg-[#F6D9D3]';
+
+    /* =====================================================================
+       ICONS (Lucide via CDN)
+    ===================================================================== */
+    function iconInner(node) {
+      if (!node) return '';
+      const kids = node.length === 3 && node[0] === 'svg' ? node[2] : node;
+      return kids
+        .map((n) => {
+          const attrs = Object.entries(n[1] || {})
+            .filter(([k]) => k !== 'key')
+            .map(([k, v]) => `${k}="${String(v).replace(/"/g, '&quot;')}"`)
+            .join(' ');
+          return `<${n[0]} ${attrs}/>`;
+        })
+        .join('');
+    }
+    function Icon({ name, size = 18, className = '', strokeWidth = 2, style }) {
+      const lib = window.lucide && window.lucide.icons;
+      const html = useMemo(() => iconInner(lib && lib[name]), [name, !!lib]);
+      return (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width={size}
+          height={size}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={'shrink-0 ' + className}
+          style={style}
+          aria-hidden="true"
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+      );
+    }
+
+    /* =====================================================================
+       SEED DATA & PERSISTENCE
+    ===================================================================== */
+    function tx(day, hour, desc, category, amount, account = 'checking', status = 'completed') {
+      return { id: 'tx_' + rnd(), date: dateOffset(-day, hour, (hour * 7) % 60), desc, category, amount, account, status, ref: newRef() };
+    }
+    function seedBills() {
+      return [
+        { id: 'coned', name: 'ConEdison', category: 'Utilities', desc: 'Electric & gas • Account ••4418', amount: 128.4, due: dateOffset(5), paid: false, icon: 'Zap' },
+        { id: 'fiber', name: 'Fiber Internet', category: 'Utilities', desc: '1 Gbps plan • Account ••9072', amount: 79.99, due: dateOffset(8), paid: false, icon: 'Globe' },
+        { id: 'water', name: 'City Water', category: 'Utilities', desc: 'Water & sewer • Account ••3315', amount: 42.15, due: dateOffset(14), paid: false, icon: 'Droplets' }
+      ];
+    }
+    function seedDb() {
+      const base = { frozen: false, cardFrozen: false, cardLimit: 5000, cardSpent: 0, bills: [] };
+      const users = {
+        alex: {
+          ...base, id: 'alex', name: 'Alex Morgan', initials: 'AM', email: CREDS.customer.email,
+          checking: 14250.8, savings: 38900.0, cardSpent: 1284.3, bills: seedBills(),
+          txns: [
+            tx(1, 9, 'Payroll • Northwind Labs', 'Income', 3850.0),
+            tx(2, 18, 'Whole Foods Market', 'Groceries', -86.42),
+            tx(3, 8, 'Blue Bottle Coffee', 'Dining', -6.75),
+            tx(4, 19, 'Nobu Downtown', 'Dining', -142.5),
+            tx(5, 7, 'Uber Trip', 'Transport', -23.1),
+            tx(6, 12, 'Transfer to High-Yield Savings', 'Transfer', -500.0),
+            tx(6, 12, 'Transfer from Everyday Checking', 'Transfer', 500.0, 'savings'),
+            tx(7, 11, 'Amazon Marketplace', 'Shopping', -58.99),
+            tx(9, 20, 'Spotify Premium', 'Entertainment', -11.99),
+            tx(10, 17, "Trader Joe's", 'Groceries', -64.18),
+            tx(12, 9, 'Rent • Maple Court Apts', 'Housing', -2100.0),
+            tx(15, 6, 'Interest Payment (4.65% APY)', 'Income', 150.82, 'savings'),
+            tx(18, 14, 'Shell Gas Station', 'Transport', -48.3)
+          ]
+        },
+        jordan: {
+          ...base, id: 'jordan', name: 'Jordan Lee', initials: 'JL', email: 'jordan.lee@example.com',
+          checking: 8420.15, savings: 21500.0,
+          txns: [tx(2, 9, 'Payroll • Brightside Co.', 'Income', 2900.0), tx(5, 13, 'Target', 'Shopping', -112.4)]
+        },
+        maya: {
+          ...base, id: 'maya', name: 'Maya Patel', initials: 'MP', email: 'maya.patel@example.com',
+          checking: 3115.6, savings: 9800.0,
+          txns: [tx(3, 10, 'Freelance • Studio Nine', 'Income', 1450.0), tx(6, 19, 'Sweetgreen', 'Dining', -17.85)]
+        },
+        liam: {
+          ...base, id: 'liam', name: "Liam O'Connor", initials: 'LO', email: 'liam.oconnor@example.com',
+          checking: 22780.4, savings: 61250.0,
+          txns: [tx(1, 8, 'Dividend • Index Fund', 'Income', 640.0), tx(4, 15, 'Delta Airlines', 'Transport', -384.2)]
+        }
+      };
+      return {
+        version: 1,
+        seq: 1000,
+        users,
+        transfers: [],
+        audit: [
+          { id: 'au_' + rnd(), ts: dateOffset(-2, 15, 12), actor: 'adminDemoApp', action: 'Added credit', target: "Liam O'Connor", detail: 'Everyday Checking $22,280.40 → $22,780.40 • “Promo bonus”' },
+          { id: 'au_' + rnd(), ts: dateOffset(-3, 11, 40), actor: 'adminDemoApp', action: 'Unfroze card', target: 'Jordan Lee', detail: 'Card restored after fraud check' }
+        ]
+      };
+    }
+    function loadDb() {
+      try {
+        const raw = localStorage.getItem(DB_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.users && parsed.users.alex) return parsed;
+        }
+      } catch (e) {}
+      return seedDb();
+    }
+    const defaultSession = { view: 'landing', role: null, loginRole: 'customer', prefill: false, fromAdmin: false };
+    function loadSession() {
+      try {
+        const s = JSON.parse(sessionStorage.getItem(SESSION_KEY));
+        if (s && s.view) return { ...defaultSession, ...s, prefill: false };
+      } catch (e) {}
+      return { ...defaultSession };
+    }
+
+    /* ---------- pure helpers used inside mutations ---------- */
+    function pushTxn(u, t) {
+      u.txns.unshift({ id: 'tx_' + rnd(), date: new Date().toISOString(), status: 'completed', account: 'checking', ref: newRef(), ...t });
+      if (u.txns.length > 200) u.txns.length = 200;
+    }
+    function pushAudit(d, action, target, detail) {
+      d.audit.unshift({ id: 'au_' + rnd(), ts: new Date().toISOString(), actor: 'adminDemoApp', action, target, detail });
+      if (d.audit.length > 150) d.audit.length = 150;
+    }
+    function creditDestination(d, tr) {
+      const u = d.users[tr.userId];
+      if (tr.kind === 'internal') {
+        u[tr.to] = r2(u[tr.to] + tr.amount);
+        pushTxn(u, { desc: `Transfer from ${ACCT[tr.from].name}`, category: 'Transfer', account: tr.to, amount: tr.amount, ref: tr.id });
+      } else if (tr.recipientId && d.users[tr.recipientId]) {
+        const r = d.users[tr.recipientId];
+        r.checking = r2(r.checking + tr.amount);
+        pushTxn(r, { desc: `Transfer from ${u.name}`, category: 'Transfer', account: 'checking', amount: tr.amount, ref: tr.id });
+      }
+    }
+
+    /* =====================================================================
+       STORE HOOK — all banking logic lives here
+    ===================================================================== */
+    function useVault() {
+      const [db, setDb] = useState(loadDb);
+      const ref = useRef(db);
+
+      const commit = useCallback((next) => {
+        ref.current = next;
+        setDb(next);
+        try { localStorage.setItem(DB_KEY, JSON.stringify(next)); } catch (e) {}
+      }, []);
+
+      useEffect(() => {
+        try { if (!localStorage.getItem(DB_KEY)) localStorage.setItem(DB_KEY, JSON.stringify(ref.current)); } catch (e) {}
+        const onStorage = (e) => {
+          if (e.key === DB_KEY && e.newValue) {
+            try { const n = JSON.parse(e.newValue); ref.current = n; setDb(n); } catch (err) {}
+          }
+        };
+        window.addEventListener('storage', onStorage);
+        return () => window.removeEventListener('storage', onStorage);
+      }, []);
+
+      const api = useMemo(() => {
+        const mutate = (fn) => {
+          const d = clone(ref.current);
+          const res = fn(d) || { ok: false };
+          if (res.ok || res.commit) commit(d);
+          return res;
+        };
+        return {
+          reset: () => commit(seedDb()),
+
+          /* ---------- customer actions ---------- */
+          sendTransfer: (p) => mutate((d) => {
+            const u = d.users[p.userId];
+            const amount = r2(parseFloat(p.amount));
+            if (!u) return { ok: false, message: 'Account not found.' };
+            if (u.frozen) return { ok: false, message: 'Your account is frozen. Outgoing transfers are disabled.' };
+            if (!isFinite(amount) || amount <= 0) return { ok: false, message: 'Enter an amount greater than $0.00.' };
+            if (p.kind === 'external' && !String(p.recipient || '').trim()) return { ok: false, message: 'Enter a recipient name.' };
+            if (p.kind === 'internal' && p.from === p.to) return { ok: false, message: 'Choose two different accounts.' };
+            if (amount > u[p.from]) return { ok: false, message: `Insufficient funds. ${ACCT[p.from].name} has ${money(u[p.from])} available.` };
+            const needsReview = amount > REVIEW_LIMIT;
+            const id = needsReview ? 'TR-' + (++d.seq) : newRef();
+            const tr = {
+              id, userId: p.userId, kind: p.kind, from: p.from, to: p.kind === 'internal' ? p.to : null,
+              recipient: p.kind === 'internal' ? ACCT[p.to].name : String(p.recipient).trim(),
+              recipientId: p.recipientId || null, amount, memo: p.memo || '',
+              createdAt: new Date().toISOString(), status: 'pending', resolvedAt: null
+            };
+            u[p.from] = r2(u[p.from] - amount);
+            pushTxn(u, {
+              desc: `Transfer to ${tr.recipient}`, category: 'Transfer', account: p.from, amount: -amount,
+              status: needsReview ? 'pending' : 'completed', ref: id
+            });
+            if (needsReview) {
+              d.transfers.unshift(tr);
+              return { ok: true, status: 'pending', id, message: `${money(amount)} to ${tr.recipient} is Pending Review. Transfers over ${money(REVIEW_LIMIT)} need admin approval.` };
+            }
+            tr.status = 'completed';
+            creditDestination(d, tr);
+            return { ok: true, status: 'completed', id, message: `${money(amount)} sent to ${tr.recipient} instantly.` };
+          }),
+
+          payBill: (userId, billId) => mutate((d) => {
+            const u = d.users[userId];
+            const b = u.bills.find((x) => x.id === billId);
+            if (!b) return { ok: false, message: 'Biller not found.' };
+            if (u.frozen) return { ok: false, message: 'Your account is frozen. Bill payments are disabled.' };
+            if (b.paid) return { ok: false, message: `${b.name} is already paid.` };
+            if (u.checking < b.amount) return { ok: false, message: `Insufficient funds in Everyday Checking (${money(u.checking)}).` };
+            u.checking = r2(u.checking - b.amount);
+            b.paid = true;
+            b.paidOn = new Date().toISOString();
+            pushTxn(u, { desc: `Bill Pay • ${b.name}`, category: b.category, amount: -b.amount });
+            return { ok: true, message: `${money(b.amount)} paid to ${b.name}.` };
+          }),
+
+          toggleCardFreeze: (userId) => mutate((d) => {
+            const u = d.users[userId];
+            u.cardFrozen = !u.cardFrozen;
+            return { ok: true, frozen: u.cardFrozen, message: u.cardFrozen ? 'Card frozen. New purchases will be declined.' : 'Card unfrozen. You can spend again.' };
+          }),
+
+          setCardLimit: (userId, limit) => mutate((d) => {
+            d.users[userId].cardLimit = Number(limit);
+            return { ok: true };
+          }),
+
+          simulatePurchase: (userId, amount = 45) => mutate((d) => {
+            const u = d.users[userId];
+            const [merchant, category] = MERCHANTS[u.txns.length % MERCHANTS.length];
+            const decline = (reason) => {
+              pushTxn(u, { desc: `Card purchase • ${merchant}`, category, amount: -amount, status: 'declined' });
+              return { ok: false, commit: true, declined: true, message: `Purchase declined — ${reason}` };
+            };
+            if (u.cardFrozen) return decline('your card is frozen.');
+            if (u.frozen) return decline('your account is frozen.');
+            if (u.cardSpent + amount > u.cardLimit) return decline(`it would exceed your ${money(u.cardLimit)} spending limit.`);
+            if (u.checking < amount) return decline('insufficient funds in Everyday Checking.');
+            u.checking = r2(u.checking - amount);
+            u.cardSpent = r2(u.cardSpent + amount);
+            pushTxn(u, { desc: `Card purchase • ${merchant}`, category, amount: -amount });
+            return { ok: true, message: `${money(amount)} approved at ${merchant}.` };
+          }),
+
+          /* ---------- admin actions ---------- */
+          adminAdjust: ({ userId, account, mode, amount, note }) => mutate((d) => {
+            const u = d.users[userId];
+            const a = r2(parseFloat(amount));
+            if (!isFinite(a) || a < 0 || (mode !== 'set' && a <= 0)) return { ok: false, message: 'Enter a valid amount.' };
+            const before = u[account];
+            let after;
+            if (mode === 'credit') after = r2(before + a);
+            else if (mode === 'debit') {
+              if (a > before) return { ok: false, message: 'Debit exceeds the available balance.' };
+              after = r2(before - a);
+            } else after = a;
+            const delta = r2(after - before);
+            u[account] = after;
+            const clean = String(note || '').trim();
+            if (delta !== 0) {
+              pushTxn(u, {
+                desc: (mode === 'credit' ? 'Vault credit' : mode === 'debit' ? 'Vault adjustment (debit)' : 'Balance adjustment') + (clean ? ` — ${clean}` : ''),
+                category: 'Adjustment', account, amount: delta
+              });
+            }
+            const action = mode === 'credit' ? 'Added credit' : mode === 'debit' ? 'Debited balance' : 'Set balance';
+            pushAudit(d, action, u.name, `${ACCT[account].name} ${money(before)} → ${money(after)}${clean ? ` • “${clean}”` : ''}`);
+            return { ok: true, message: `${u.name}: ${ACCT[account].name} is now ${money(after)}.` };
+          }),
+
+          adminToggleFreeze: (userId) => mutate((d) => {
+            const u = d.users[userId];
+            u.frozen = !u.frozen;
+            pushAudit(d, u.frozen ? 'Froze account' : 'Unfroze account', u.name, u.frozen ? 'Outgoing transfers and bill pay disabled' : 'Account restored to normal operation');
+            return { ok: true, frozen: u.frozen, message: `${u.name}'s account ${u.frozen ? 'frozen' : 'unfrozen'}.` };
+          }),
+
+          adminToggleCard: (userId) => mutate((d) => {
+            const u = d.users[userId];
+            u.cardFrozen = !u.cardFrozen;
+            pushAudit(d, u.cardFrozen ? 'Froze card' : 'Unfroze card', u.name, u.cardFrozen ? 'Card purchases blocked' : 'Card restored');
+            return { ok: true, frozen: u.cardFrozen, message: `${u.name}'s card ${u.cardFrozen ? 'frozen' : 'unfrozen'}.` };
+          }),
+
+          resolveTransfer: (id, approve) => mutate((d) => {
+            const tr = d.transfers.find((t) => t.id === id);
+            if (!tr || tr.status !== 'pending') return { ok: false, message: 'That transfer was already resolved.' };
+            const u = d.users[tr.userId];
+            const out = u.txns.find((t) => t.ref === id && t.amount < 0);
+            tr.resolvedAt = new Date().toISOString();
+            if (approve) {
+              tr.status = 'approved';
+              if (out) out.status = 'completed';
+              creditDestination(d, tr);
+              pushAudit(d, 'Approved transfer', u.name, `${tr.id} • ${money(tr.amount)} to ${tr.recipient}`);
+              return { ok: true, message: `${tr.id} approved — ${money(tr.amount)} released.` };
+            }
+            tr.status = 'rejected';
+            if (out) out.status = 'rejected';
+            u[tr.from] = r2(u[tr.from] + tr.amount);
+            pushTxn(u, { desc: `Refund • ${tr.id} rejected`, category: 'Transfer', account: tr.from, amount: tr.amount, ref: tr.id + '-RF' });
+            pushAudit(d, 'Rejected transfer', u.name, `${tr.id} • ${money(tr.amount)} refunded to ${ACCT[tr.from].name}`);
+            return { ok: true, message: `${tr.id} rejected — ${money(tr.amount)} refunded to ${u.name}.` };
+          })
+        };
+      }, [commit]);
+
+      return { db, ...api };
+    }
+
+    /* =====================================================================
+       SHARED UI
+    ===================================================================== */
+    const ToastCtx = createContext(() => {});
+    const useToast = () => useContext(ToastCtx);
+    function ToastProvider({ children }) {
+      const [items, setItems] = useState([]);
+      const push = useCallback((text, type = 'info') => {
+        const id = rnd();
+        setItems((a) => [...a, { id, text, type }]);
+        setTimeout(() => setItems((a) => a.filter((x) => x.id !== id)), 4200);
+      }, []);
+      const tone = {
+        success: 'border-[#B9CDBF] bg-sage text-sagedeep',
+        error: 'border-[#E8B7A8] bg-[#FBEAE4] text-[#9B2C1C]',
+        info: 'border-espresso bg-espresso text-white'
+      };
+      const ico = { success: 'CircleCheck', error: 'CircleX', info: 'Sparkles' };
+      return (
+        <ToastCtx.Provider value={push}>
+          {children}
+          <div aria-live="polite" className="pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[min(92vw,22rem)] flex-col gap-2">
+            {items.map((t) => (
+              <div key={t.id} className={`anim-slide pointer-events-auto flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-medium shadow-lg ${tone[t.type] || tone.info}`}>
+                <Icon name={ico[t.type] || 'Sparkles'} size={18} className="mt-0.5" />
+                <span>{t.text}</span>
+              </div>
+            ))}
+          </div>
+        </ToastCtx.Provider>
+      );
+    }
+
+    function Logo({ dark = false, big = false }) {
+      return (
+        <div className="flex items-center gap-2.5">
+          <div className={`grid place-items-center rounded-xl bg-accent font-display font-extrabold text-white ${big ? 'h-11 w-11 text-2xl' : 'h-9 w-9 text-xl'}`}>V</div>
+          <span className={`font-display font-extrabold tracking-tight ${big ? 'text-2xl' : 'text-xl'} ${dark ? 'text-white' : 'text-espresso'}`}>Vault</span>
+        </div>
+      );
+    }
+
+    const STATUS = {
+      completed: ['Completed', 'bg-sage text-sagedeep'],
+      approved: ['Approved', 'bg-sage text-sagedeep'],
+      pending: ['Pending Review', 'bg-[#FBE7CF] text-[#9A4F0C]'],
+      declined: ['Declined', 'bg-[#F6D9D3] text-[#9B2C1C]'],
+      rejected: ['Rejected', 'bg-[#F6D9D3] text-[#9B2C1C]'],
+      active: ['Active', 'bg-sage text-sagedeep'],
+      frozen: ['Frozen', 'bg-[#DDE8F2] text-[#1F4A6E]']
+    };
+    function Badge({ status, children }) {
+      const [label, cls] = STATUS[status] || [status, 'bg-sand text-espresso'];
+      return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}>{children || label}</span>;
+    }
+
+    function Modal({ title, onClose, children }) {
+      useEffect(() => {
+        const h = (e) => { if (e.key === 'Escape') onClose(); };
+        window.addEventListener('keydown', h);
+        document.body.style.overflow = 'hidden';
+        return () => { window.removeEventListener('keydown', h); document.body.style.overflow = ''; };
+      }, []);
+      return (
+        <div className="fixed inset-0 z-50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={title}>
+          <div className="anim-fade absolute inset-0 bg-espresso/50 backdrop-blur-sm" onClick={onClose} />
+          <div className="anim-pop relative max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border border-line bg-white p-6 shadow-2xl">
+            <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-full text-espresso/60 hover:bg-sand">
+              <Icon name="X" size={18} />
+            </button>
+            {children}
+          </div>
+        </div>
+      );
+    }
+
+    function Switch({ checked, onChange, label, disabled }) {
+      return (
+        <button
+          type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled}
+          onClick={() => onChange(!checked)}
+          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition disabled:opacity-50 ${checked ? 'bg-accent' : 'bg-[#D9CFBF]'}`}
+        >
+          <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
+        </button>
+      );
+    }
+
+    function DebitCard({ number = '•••• •••• •••• 4829', name = 'ALEX MORGAN', exp = '09/28', cvv = null, frozen = false }) {
+      return (
+        <div
+          className="card-sheen relative aspect-[1.586/1] w-full max-w-md overflow-hidden rounded-3xl bg-gradient-to-br from-[#43260f] via-espresso to-[#170c04] p-6 text-white shadow-2xl transition"
+          style={{ filter: frozen ? 'grayscale(.75) brightness(.92)' : 'none' }}
+        >
+          <div className="relative z-10 flex h-full flex-col justify-between">
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-2">
+                <div className="grid h-7 w-7 place-items-center rounded-lg bg-accent font-display text-sm font-extrabold">V</div>
+                <span className="font-display text-lg font-bold tracking-tight">Vault</span>
+              </div>
+              <Icon name="Wifi" size={22} className="rotate-90 text-white/80" />
+            </div>
+            <div>
+              <div className="mb-4 h-8 w-11 rounded-md bg-gradient-to-br from-[#E9C98F] to-[#B8893F]" />
+              <p className="font-display text-xl font-semibold tracking-[0.14em] tabular-nums sm:text-2xl">{number}</p>
+            </div>
+            <div className="flex items-end justify-between text-xs">
+              <div>
+                <p className="text-[10px] uppercase tracking-widest text-white/50">Cardholder</p>
+                <p className="font-semibold tracking-wider">{name}</p>
+              </div>
+              <div className="text-right tabular-nums">
+                <p className="text-[10px] uppercase tracking-widest text-white/50">Exp {exp} {cvv !== null ? '• CVV' : ''}</p>
+                <p className="font-semibold tracking-wider">{cvv !== null ? cvv : 'DEBIT'}</p>
+              </div>
+            </div>
+          </div>
+          {frozen && (
+            <div className="absolute inset-0 z-20 grid place-items-center bg-[#DDE8F2]/25 backdrop-blur-[2px]">
+              <div className="flex items-center gap-2 rounded-full bg-white/90 px-4 py-2 text-sm font-bold text-[#1F4A6E]">
+                <Icon name="Snowflake" size={18} /> Card frozen
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function ResetButton({ onReset, className = '' }) {
+      return (
+        <button onClick={onReset} className={`inline-flex items-center gap-2 text-sm font-semibold hover:underline ${className}`}>
+          <Icon name="RotateCcw" size={15} /> Reset Demo Data
+        </button>
+      );
+    }
+
+    /* =====================================================================
+       LANDING
+    ===================================================================== */
+    function Landing({ go, onReset }) {
+      const jump = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth' }); };
+      const trust = [
+        ['Zap', 'Instant Transfers', 'Move money between accounts or to friends in seconds.'],
+        ['ShieldCheck', '2FA Protected', 'Optional email codes keep every sign-in verified.'],
+        ['Snowflake', 'Real-Time Controls', 'Freeze your card or set limits with a single tap.'],
+        ['Headphones', '24/7 Support', 'Real humans, any hour, no phone-tree maze.']
+      ];
+      return (
+        <div className="min-h-screen bg-cream">
+          <div className="bg-espresso px-4 py-2 text-center text-xs font-medium text-white/90">
+            FDIC-insured demo environment • Instant transfers with zero hidden fees
+          </div>
+
+          <header className="sticky top-0 z-30 border-b border-line bg-cream/90 backdrop-blur">
+            <nav className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-5 py-3.5">
+              <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} aria-label="Vault home"><Logo /></button>
+              <div className="hidden items-center gap-8 text-sm font-medium text-espresso/80 md:flex">
+                <button onClick={() => jump('personal')} className="hover:text-espresso">Personal</button>
+                <button onClick={() => jump('cards')} className="hover:text-espresso">Cards</button>
+                <button onClick={() => jump('rates')} className="hover:text-espresso">Rates</button>
+              </div>
+              <div className="flex items-center gap-2">
+                <button className={btnGhost + ' !px-4 !py-2.5'} onClick={() => go('login', { loginRole: 'customer' })}>Sign in</button>
+                <button className={btnPrimary + ' !px-4 !py-2.5'} onClick={() => go('login', { loginRole: 'customer', prefill: true })}>Open Demo Account</button>
+              </div>
+            </nav>
+          </header>
+
+          {/* Hero */}
+          <section className="mx-auto grid max-w-7xl items-center gap-10 px-5 py-12 lg:grid-cols-2 lg:gap-14 lg:py-20">
+            <div>
+              <span className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-espresso/70">
+                <span className="h-2 w-2 rounded-full bg-accent" /> Interactive demo • no real money moves
+              </span>
+              <h1 className="mt-5 font-display text-5xl font-extrabold leading-[1.05] tracking-tight text-espresso sm:text-6xl">
+                Less noise. <span className="text-accent">Better banking.</span>
+              </h1>
+              <p className="mt-5 max-w-lg text-lg leading-relaxed text-espresso/70">
+                One calm place to move money, control your card and pay bills. No clutter, no surprise fees — just the banking you actually use.
+              </p>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <button className={btnPrimary + ' !px-6 !py-3.5'} onClick={() => go('login', { loginRole: 'customer', prefill: true })}>
+                  Access Online Banking <span aria-hidden="true">→</span>
+                </button>
+                <button className={btnSecondary + ' !px-6 !py-3.5'} onClick={() => go('login', { loginRole: 'admin', prefill: true })}>
+                  Explore Admin Portal
+                </button>
+              </div>
+              <div className="mt-8 flex items-center gap-6 text-sm text-espresso/60">
+                <span className="flex items-center gap-2"><Icon name="Check" size={16} className="text-sagedeep" /> No monthly fees</span>
+                <span className="flex items-center gap-2"><Icon name="Check" size={16} className="text-sagedeep" /> No minimums</span>
+              </div>
+            </div>
+
+            <div className="relative rounded-[2rem] bg-sage p-6 sm:p-10">
+              <div className="mx-auto max-w-sm"><DebitCard number="•••• 4829" /></div>
+              <div className="absolute -left-3 top-10 hidden items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3 shadow-lg sm:flex">
+                <div className="grid h-9 w-9 place-items-center rounded-full bg-sage text-sagedeep"><Icon name="Send" size={16} /></div>
+                <div><p className="text-xs text-espresso/60">Instant transfer</p><p className="text-sm font-bold tabular-nums">$250.00 sent to Maya</p></div>
+              </div>
+              <div className="absolute -right-3 bottom-10 hidden items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3 shadow-lg sm:flex">
+                <div className="grid h-9 w-9 place-items-center rounded-full bg-[#DDE8F2] text-[#1F4A6E]"><Icon name="Snowflake" size={16} /></div>
+                <div><p className="text-xs text-espresso/60">Real-time control</p><p className="text-sm font-bold">Card frozen in 1 tap</p></div>
+              </div>
+            </div>
+          </section>
+
+          {/* Trust bar */}
+          <section className="border-y border-line bg-white">
+            <div className="mx-auto grid max-w-7xl gap-px bg-line sm:grid-cols-2 lg:grid-cols-4">
+              {trust.map(([ic, t, d]) => (
+                <div key={t} className="bg-white p-6">
+                  <div className="mb-3 grid h-10 w-10 place-items-center rounded-xl bg-sand text-accent"><Icon name={ic} size={20} /></div>
+                  <h3 className="font-display text-base font-bold">{t}</h3>
+                  <p className="mt-1 text-sm text-espresso/60">{d}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Accounts */}
+          <section id="personal" className="mx-auto max-w-7xl scroll-mt-24 px-5 py-16 lg:py-20">
+            <div className="max-w-xl">
+              <p className="text-sm font-bold uppercase tracking-widest text-accent">Personal banking</p>
+              <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">Accounts built to stay out of your way.</h2>
+            </div>
+            <div className="mt-10 grid gap-5 lg:grid-cols-3">
+              <article className="rounded-3xl border border-line bg-sand p-7">
+                <div className="mb-5 grid h-12 w-12 place-items-center rounded-2xl bg-white text-espresso"><Icon name="Wallet" size={22} /></div>
+                <h3 className="font-display text-xl font-bold">Everyday Checking</h3>
+                <p className="mt-2 text-sm text-espresso/70">Fee-free spending with instant transfers, bill pay and real-time card controls.</p>
+                <ul className="mt-5 space-y-2 text-sm text-espresso/80">
+                  {['$0 monthly fee, $0 minimum', 'Instant person-to-person transfers', 'Early paycheck access'].map((x) => (
+                    <li key={x} className="flex items-center gap-2"><Icon name="Check" size={15} className="text-sagedeep" /> {x}</li>
+                  ))}
+                </ul>
+                <button onClick={() => go('login', { loginRole: 'customer', prefill: true })} className="mt-6 inline-flex items-center gap-1 text-sm font-bold text-espresso hover:text-accent">Try it in the demo <span aria-hidden="true">→</span></button>
+              </article>
+
+              <article id="rates" className="scroll-mt-24 rounded-3xl border border-[#C9D8CE] bg-sage p-7">
+                <div className="mb-5 grid h-12 w-12 place-items-center rounded-2xl bg-white text-sagedeep"><Icon name="PiggyBank" size={22} /></div>
+                <h3 className="font-display text-xl font-bold">High-Yield Savings</h3>
+                <p className="mt-3 flex items-baseline gap-2"><span className="font-display text-5xl font-extrabold tabular-nums text-sagedeep">4.65%</span><span className="text-sm font-bold text-sagedeep">APY</span></p>
+                <p className="mt-2 text-sm text-espresso/70">Interest compounds daily and pays monthly. Move money in and out any time.</p>
+                <ul className="mt-5 space-y-2 text-sm text-espresso/80">
+                  {['No lock-ups or withdrawal fees', 'Goal buckets coming soon', 'FDIC-insured demo balance'].map((x) => (
+                    <li key={x} className="flex items-center gap-2"><Icon name="Check" size={15} className="text-sagedeep" /> {x}</li>
+                  ))}
+                </ul>
+                <button onClick={() => go('login', { loginRole: 'customer', prefill: true })} className="mt-6 inline-flex items-center gap-1 text-sm font-bold text-sagedeep hover:text-accent">Start saving <span aria-hidden="true">→</span></button>
+              </article>
+
+              <article id="cards" className="scroll-mt-24 rounded-3xl bg-espresso p-7 text-white">
+                <div className="mb-5 grid h-12 w-12 place-items-center rounded-2xl bg-white/10 text-accent"><Icon name="CreditCard" size={22} /></div>
+                <h3 className="font-display text-xl font-bold">Vault Metal Card</h3>
+                <p className="mt-2 text-sm text-white/70">A weighty metal debit card with freeze-and-limit controls built right into the app.</p>
+                <ul className="mt-5 space-y-2 text-sm text-white/85">
+                  {['Freeze or unfreeze instantly', 'Custom monthly spending limit', 'No foreign transaction fees'].map((x) => (
+                    <li key={x} className="flex items-center gap-2"><Icon name="Check" size={15} className="text-accent" /> {x}</li>
+                  ))}
+                </ul>
+                <button onClick={() => go('login', { loginRole: 'customer', prefill: true })} className="mt-6 inline-flex items-center gap-1 text-sm font-bold text-accent hover:text-white">Explore card controls <span aria-hidden="true">→</span></button>
+              </article>
+            </div>
+          </section>
+
+          {/* CTA */}
+          <section className="mx-auto max-w-7xl px-5 pb-16">
+            <div className="flex flex-col items-start justify-between gap-6 rounded-3xl bg-espresso p-8 text-white sm:flex-row sm:items-center sm:p-10">
+              <div>
+                <h2 className="font-display text-2xl font-extrabold sm:text-3xl">See Vault in action in under a minute.</h2>
+                <p className="mt-2 text-white/70">Sign in with the pre-filled demo credentials — as a customer or as an admin.</p>
+              </div>
+              <button className={btnAccent + ' !px-6 !py-3.5'} onClick={() => go('login', { loginRole: 'customer', prefill: true })}>Open Demo Account <span aria-hidden="true">→</span></button>
+            </div>
+          </section>
+
+          {/* Footer */}
+          <footer className="border-t border-line bg-white">
+            <div className="mx-auto flex max-w-7xl flex-col gap-6 px-5 py-10 md:flex-row md:items-center md:justify-between">
+              <div>
+                <Logo />
+                <p className="mt-2 text-sm text-espresso/60">Less noise. Better banking.</p>
+              </div>
+              <div className="flex flex-col gap-3 md:items-end">
+                <button onClick={onReset} className={btnSecondary + ' !py-2.5'}><Icon name="RotateCcw" size={15} /> Reset Demo Data</button>
+                <p className="max-w-md text-xs text-espresso/50 md:text-right">
+                  Vault is a fictional demo for testing and design purposes. No real accounts, money or personal data are used. Data lives only in your browser.
+                </p>
+              </div>
+            </div>
+          </footer>
+        </div>
+      );
+    }
+
+    /* =====================================================================
+       LOGIN
+    ===================================================================== */
+    function Login({ session, go, signIn }) {
+      const toast = useToast();
+      const startRole = session.loginRole === 'admin' ? 'admin' : 'customer';
+      const [role, setRole] = useState(startRole);
+      const [email, setEmail] = useState(session.prefill ? CREDS[startRole].email : '');
+      const [password, setPassword] = useState(session.prefill ? CREDS[startRole].password : '');
+      const [skip, setSkip] = useState(true);
+      const [step, setStep] = useState('creds');
+      const [code, setCode] = useState('');
+      const [error, setError] = useState('');
+      const [copied, setCopied] = useState('');
+      const [showPw, setShowPw] = useState(false);
+      const c = CREDS[role];
+
+      const switchRole = (r) => { setRole(r); setEmail(''); setPassword(''); setError(''); setStep('creds'); setCode(''); };
+      const quickFill = () => { setEmail(c.email); setPassword(c.password); setError(''); setStep('creds'); };
+      const copy = async (text, key) => {
+        try { await navigator.clipboard.writeText(text); }
+        catch (e) {
+          const ta = document.createElement('textarea');
+          ta.value = text; document.body.appendChild(ta); ta.select();
+          try { document.execCommand('copy'); } catch (_) {}
+          ta.remove();
+        }
+        setCopied(key);
+        setTimeout(() => setCopied(''), 1600);
+      };
+      const submit = (e) => {
+        e.preventDefault();
+        setError('');
+        if (step === 'code') {
+          if (code.trim() === OTP) signIn(role);
+          else setError('That code is not valid. Use 123456 for this demo.');
+          return;
+        }
+        if (email.trim().toLowerCase() !== c.email.toLowerCase() || password !== c.password) {
+          setError('Invalid email or password. Tap Quick Fill to load the demo credentials.');
+          return;
+        }
+        if (skip) signIn(role);
+        else { setStep('code'); toast('Verification code sent. Demo code: 123456', 'info'); }
+      };
+
+      const CredRow = ({ label, value, k }) => (
+        <div className="flex items-center justify-between gap-3 py-2">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-espresso/50">{label}</p>
+            <p className="truncate font-mono text-sm text-espresso">{value}</p>
+          </div>
+          <button type="button" onClick={() => copy(value, k)} className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold hover:bg-sand">
+            <Icon name={copied === k ? 'Check' : 'Copy'} size={13} className={copied === k ? 'text-sagedeep' : ''} />
+            {copied === k ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+      );
+
+      return (
+        <div className="grid min-h-screen lg:grid-cols-2">
+          <div className="flex flex-col bg-cream px-6 py-8 sm:px-12">
+            <div className="flex items-center justify-between">
+              <button onClick={() => go('landing')} aria-label="Vault home"><Logo /></button>
+              <button onClick={() => go('landing')} className="inline-flex items-center gap-1.5 text-sm font-semibold text-espresso/70 hover:text-espresso"><Icon name="ArrowLeft" size={15} /> Back</button>
+            </div>
+
+            <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-8">
+              <h1 className="font-display text-3xl font-extrabold tracking-tight">Welcome back</h1>
+              <p className="mt-1 text-sm text-espresso/60">Sign in to your {role === 'admin' ? 'operations portal' : 'Vault account'}.</p>
+
+              <div role="tablist" className="mt-6 grid grid-cols-2 gap-1 rounded-full border border-line bg-sand p-1">
+                {[['customer', 'Customer Login'], ['admin', 'Admin Login']].map(([k, l]) => (
+                  <button key={k} role="tab" aria-selected={role === k} onClick={() => switchRole(k)}
+                    className={`rounded-full px-4 py-2.5 text-sm font-semibold transition ${role === k ? 'bg-espresso text-white shadow' : 'text-espresso/70 hover:text-espresso'}`}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-5 rounded-2xl border border-line bg-white p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold uppercase tracking-wide text-accent">Demo credentials • {role === 'admin' ? 'Admin' : 'Customer'}</p>
+                  <button type="button" onClick={quickFill} className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-bold text-white hover:bg-[#c26a1d]">
+                    <Icon name="Zap" size={13} /> Quick Fill
+                  </button>
+                </div>
+                <div className="mt-2 divide-y divide-line">
+                  <CredRow label="Email" value={c.email} k="email" />
+                  <CredRow label="Password" value={c.password} k="password" />
+                </div>
+              </div>
+
+              <form onSubmit={submit} className="mt-5 space-y-4" noValidate>
+                {step === 'creds' ? (
+                  <>
+                    <div>
+                      <label htmlFor="email" className={labelCls}>Email</label>
+                      <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className={inputCls} />
+                    </div>
+                    <div>
+                      <label htmlFor="password" className={labelCls}>Password</label>
+                      <div className="relative">
+                        <input id="password" type={showPw ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className={inputCls + ' pr-11'} />
+                        <button type="button" onClick={() => setShowPw(!showPw)} aria-label={showPw ? 'Hide password' : 'Show password'} className="absolute right-3 top-1/2 -translate-y-1/2 text-espresso/50 hover:text-espresso">
+                          <Icon name={showPw ? 'EyeOff' : 'Eye'} size={18} />
+                        </button>
+                      </div>
+                    </div>
+                    <label className="flex cursor-pointer items-center gap-2.5 text-sm text-espresso/80">
+                      <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} className="h-4 w-4 rounded border-line" style={{ accentColor: '#D97724' }} />
+                      Skip email code
+                    </label>
+                  </>
+                ) : (
+                  <div className="anim-fade rounded-2xl border border-line bg-white p-4">
+                    <label htmlFor="otp" className={labelCls}>6-digit verification code</label>
+                    <input id="otp" inputMode="numeric" maxLength={6} autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="123456" className={inputCls + ' text-center font-mono text-xl tracking-[0.5em]'} />
+                    <p className="mt-2 text-xs text-espresso/60">We “sent” a code to {email}. Demo code: <span className="font-mono font-bold">123456</span></p>
+                    <button type="button" onClick={() => { setStep('creds'); setCode(''); setError(''); }} className="mt-2 text-xs font-semibold text-accent hover:underline">← Back to credentials</button>
+                  </div>
+                )}
+
+                {error && (
+                  <p role="alert" className="flex items-start gap-2 rounded-xl border border-[#E8B7A8] bg-[#FBEAE4] px-3 py-2.5 text-sm text-[#9B2C1C]">
+                    <Icon name="TriangleAlert" size={16} className="mt-0.5" /> {error}
+                  </p>
+                )}
+                <button type="submit" className={btnPrimary + ' w-full !py-3.5'}>{step === 'code' ? 'Verify & sign in →' : 'Sign in →'}</button>
+              </form>
+            </div>
+          </div>
+
+          <div className="relative hidden overflow-hidden bg-espresso lg:block">
+            <div className="pointer-events-none absolute -right-24 -top-24 select-none font-display text-[34rem] font-extrabold leading-none text-white/[0.04]">V</div>
+            <div className="relative z-10 flex h-full flex-col justify-between p-14 text-white">
+              <Logo dark />
+              <div>
+                <h2 className="max-w-md font-display text-5xl font-extrabold leading-tight tracking-tight">A modern bank, made simpler.</h2>
+                <ul className="mt-8 space-y-3 text-white/75">
+                  {['Instant transfers with zero hidden fees', 'Freeze your card the moment something feels off', 'Compliance tools your ops team will actually enjoy'].map((x) => (
+                    <li key={x} className="flex items-center gap-3"><span className="grid h-6 w-6 place-items-center rounded-full bg-accent/20 text-accent"><Icon name="Check" size={14} /></span>{x}</li>
+                  ))}
+                </ul>
+              </div>
+              <p className="text-xs text-white/40">Demo environment • No real money</p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    /* =====================================================================
+       CUSTOMER PORTAL
+    ===================================================================== */
+    function Receipt({ t, user, onClose }) {
+      const toast = useToast();
+      const out = t.amount < 0;
+      const rows = [
+        ['Description', t.desc],
+        ['Date', fmtDateTime(t.date)],
+        ['Account', `${ACCT[t.account].name} ${ACCT[t.account].mask}`],
+        ['Category', t.category],
+        ['Account holder', user.name],
+        ['Reference', t.ref]
+      ];
+      return (
+        <Modal title="Receipt" onClose={onClose}>
+          <div className="text-center">
+            <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-sand text-accent"><Icon name="Receipt" size={22} /></div>
+            <p className="text-xs font-bold uppercase tracking-widest text-espresso/50">Receipt</p>
+            <p className={`mt-2 font-display text-4xl font-extrabold tabular-nums ${out ? 'text-espresso' : 'text-sagedeep'}`}>{signed(t.amount)}</p>
+            <div className="mt-2"><Badge status={t.status} /></div>
+          </div>
+          <dl className="mt-6 divide-y divide-line rounded-2xl border border-line bg-cream px-4">
+            {rows.map(([k, v]) => (
+              <div key={k} className="flex items-start justify-between gap-4 py-2.5 text-sm">
+                <dt className="text-espresso/60">{k}</dt>
+                <dd className="text-right font-semibold tabular-nums">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="mt-5 flex gap-2">
+            <button className={btnSecondary + ' flex-1'} onClick={() => { try { navigator.clipboard.writeText(t.ref); } catch (e) {} toast('Reference copied.', 'success'); }}><Icon name="Copy" size={15} /> Copy reference</button>
+            <button className={btnPrimary + ' flex-1'} onClick={onClose}>Close</button>
+          </div>
+        </Modal>
+      );
+    }
+
+    function Overview({ user, setTab }) {
+      const [q, setQ] = useState('');
+      const [more, setMore] = useState(false);
+      const [receipt, setReceipt] = useState(null);
+      const total = r2(user.checking + user.savings);
+
+      const spend = useMemo(() => {
+        const m = {};
+        user.txns.forEach((t) => {
+          if (t.amount < 0 && t.status === 'completed' && !['Transfer', 'Adjustment'].includes(t.category)) m[t.category] = r2((m[t.category] || 0) - t.amount);
+        });
+        return Object.entries(m).sort((a, b) => b[1] - a[1]);
+      }, [user.txns]);
+      const spendTotal = spend.reduce((s, x) => s + x[1], 0);
+
+      const rows = useMemo(() => {
+        const s = q.trim().toLowerCase();
+        return user.txns
+          .slice()
+          .sort((a, b) => new Date(b.date) - new Date(a.date))
+          .filter((t) => !s || [t.desc, t.category, t.status, ACCT[t.account].name, String(Math.abs(t.amount)), money(Math.abs(t.amount))].join(' ').toLowerCase().includes(s));
+      }, [user.txns, q]);
+      const shown = more || q ? rows : rows.slice(0, 8);
+
+      const actions = [
+        ['Send', 'Send Money', 'transfers'],
+        ['PiggyBank', 'Move to Savings', 'transfers'],
+        ['CreditCard', 'Card Controls', 'cards'],
+        ['Receipt', 'Pay Bills', 'bills']
+      ];
+
+      return (
+        <div className="space-y-6">
+          <div className="grid gap-4 md:grid-cols-3">
+            <div className="rounded-3xl border border-line bg-white p-6">
+              <div className="flex items-center justify-between"><p className="text-sm font-semibold text-espresso/60">Everyday Checking</p><Icon name="Wallet" size={18} className="text-espresso/40" /></div>
+              <p data-testid="checking-balance" className="mt-3 font-display text-3xl font-extrabold tabular-nums">{money(user.checking)}</p>
+              <p className="mt-1 text-xs text-espresso/50 tabular-nums">{ACCT.checking.mask}</p>
+            </div>
+            <div className="rounded-3xl border border-[#C9D8CE] bg-sage p-6">
+              <div className="flex items-center justify-between"><p className="text-sm font-semibold text-sagedeep">High-Yield Savings</p><Icon name="PiggyBank" size={18} className="text-sagedeep/60" /></div>
+              <p data-testid="savings-balance" className="mt-3 font-display text-3xl font-extrabold tabular-nums">{money(user.savings)}</p>
+              <p className="mt-1 text-xs font-semibold text-sagedeep">4.65% APY • <span className="tabular-nums">{ACCT.savings.mask}</span></p>
+            </div>
+            <div className="relative overflow-hidden rounded-3xl bg-espresso p-6 text-white">
+              <div className="flex items-center justify-between"><p className="text-sm font-semibold text-white/70">Total Balance</p><Icon name="TrendingUp" size={18} className="text-accent" /></div>
+              <p data-testid="total-balance" className="mt-3 font-display text-3xl font-extrabold tabular-nums">{money(total)}</p>
+              <p className="mt-1 text-xs text-white/50">Across 2 accounts</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {actions.map(([ic, l, t]) => (
+              <button key={l} onClick={() => setTab(t)} className="flex items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3.5 text-left text-sm font-semibold transition hover:border-accent hover:bg-sand">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-sand text-accent"><Icon name={ic} size={18} /></span>{l}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-3">
+            <section className="rounded-3xl border border-line bg-white p-6 lg:col-span-1">
+              <h3 className="font-display text-lg font-bold">Spending breakdown</h3>
+              <p className="text-xs text-espresso/50">Completed purchases & bills • <span className="tabular-nums">{money(spendTotal)}</span></p>
+              <div className="mt-5 space-y-4">
+                {spend.length === 0 && <p className="text-sm text-espresso/60">No spending yet.</p>}
+                {spend.map(([cat, v], i) => (
+                  <div key={cat}>
+                    <div className="mb-1.5 flex justify-between text-sm"><span className="font-medium">{cat}</span><span className="font-semibold tabular-nums">{money(v)}</span></div>
+                    <div className="h-2.5 overflow-hidden rounded-full bg-sand"><div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.max(3, (v / spend[0][1]) * 100)}%`, background: BAR_COLORS[i % BAR_COLORS.length] }} /></div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="rounded-3xl border border-line bg-white p-6 lg:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-display text-lg font-bold">Transactions</h3>
+                <div className="relative w-full sm:w-64">
+                  <Icon name="Search" size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-espresso/40" />
+                  <input aria-label="Search transactions" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search transactions" className={inputCls + ' !py-2.5 pl-10'} />
+                </div>
+              </div>
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[560px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-line text-xs uppercase tracking-wide text-espresso/50">
+                      <th className="py-2.5 pr-3 font-semibold">Date</th><th className="py-2.5 pr-3 font-semibold">Description</th><th className="py-2.5 pr-3 font-semibold">Account</th><th className="py-2.5 pr-3 font-semibold">Status</th><th className="py-2.5 text-right font-semibold">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((t) => (
+                      <tr key={t.id} tabIndex={0} onClick={() => setReceipt(t)} onKeyDown={(e) => e.key === 'Enter' && setReceipt(t)} className="cursor-pointer border-b border-line/70 transition hover:bg-cream">
+                        <td className="whitespace-nowrap py-3 pr-3 text-espresso/60 tabular-nums">{fmtDate(t.date)}</td>
+                        <td className="py-3 pr-3"><p className="font-semibold">{t.desc}</p><p className="text-xs text-espresso/50">{t.category}</p></td>
+                        <td className="whitespace-nowrap py-3 pr-3 text-espresso/70">{t.account === 'checking' ? 'Checking' : 'Savings'}</td>
+                        <td className="py-3 pr-3"><Badge status={t.status} /></td>
+                        <td className={`whitespace-nowrap py-3 text-right font-bold tabular-nums ${t.amount > 0 ? 'text-sagedeep' : ''} ${t.status === 'declined' || t.status === 'rejected' ? 'text-espresso/40 line-through' : ''}`}>{signed(t.amount)}</td>
+                      </tr>
+                    ))}
+                    {rows.length === 0 && <tr><td colSpan="5" className="py-10 text-center text-espresso/50">No transactions match “{q}”.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              {!q && rows.length > 8 && (
+                <button onClick={() => setMore(!more)} className="mt-3 text-sm font-semibold text-accent hover:underline">{more ? 'Show fewer' : `Show all ${rows.length} transactions`}</button>
+              )}
+            </section>
+          </div>
+          {receipt && <Receipt t={receipt} user={user} onClose={() => setReceipt(null)} />}
+        </div>
+      );
+    }
+
+    function Transfers({ V, user }) {
+      const toast = useToast();
+      const frozen = user.frozen;
+      const [from, setFrom] = useState('checking');
+      const to = from === 'checking' ? 'savings' : 'checking';
+      const [amtI, setAmtI] = useState('');
+      const [msgI, setMsgI] = useState(null);
+      const [rec, setRec] = useState('jordan');
+      const [custName, setCustName] = useState('');
+      const [custAcct, setCustAcct] = useState('');
+      const [fromE, setFromE] = useState('checking');
+      const [amtE, setAmtE] = useState('');
+      const [memo, setMemo] = useState('');
+      const [msgE, setMsgE] = useState(null);
+
+      const report = (res, setMsg, clear) => {
+        const type = !res.ok ? 'error' : res.status === 'pending' ? 'pending' : 'success';
+        setMsg({ type, text: res.message });
+        toast(res.message, type === 'error' ? 'error' : 'success');
+        if (res.ok) clear();
+      };
+      const submitInternal = (e) => {
+        e.preventDefault();
+        report(V.sendTransfer({ userId: user.id, kind: 'internal', from, to, amount: amtI }), setMsgI, () => setAmtI(''));
+      };
+      const submitExternal = (e) => {
+        e.preventDefault();
+        const known = rec === 'jordan' || rec === 'maya';
+        const name = known ? V.db.users[rec].name : custName;
+        report(
+          V.sendTransfer({ userId: user.id, kind: 'external', from: fromE, recipient: name, recipientId: known ? rec : null, amount: amtE, memo }),
+          setMsgE, () => { setAmtE(''); setMemo(''); if (!known) { setCustName(''); setCustAcct(''); } }
+        );
+      };
+      const recent = user.txns.filter((t) => t.category === 'Transfer' && t.amount < 0).sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5);
+
+      const Msg = ({ m }) => !m ? null : (
+        <p role="status" className={`mt-4 flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm ${m.type === 'error' ? 'border-[#E8B7A8] bg-[#FBEAE4] text-[#9B2C1C]' : m.type === 'pending' ? 'border-[#F0CDA2] bg-[#FBE7CF] text-[#9A4F0C]' : 'border-[#B9CDBF] bg-sage text-sagedeep'}`}>
+          <Icon name={m.type === 'error' ? 'TriangleAlert' : m.type === 'pending' ? 'Clock' : 'CircleCheck'} size={16} className="mt-0.5" /> {m.text}
+        </p>
+      );
+
+      return (
+        <div className="space-y-6">
+          <div className="flex items-start gap-3 rounded-2xl border border-line bg-sand px-4 py-3 text-sm text-espresso/80">
+            <Icon name="ShieldCheck" size={18} className="mt-0.5 text-accent" />
+            <p>Transfers over <strong className="tabular-nums">{money(REVIEW_LIMIT)}</strong> go to <strong>Pending Review</strong> and are released once an admin approves them.</p>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <form onSubmit={submitInternal} className="rounded-3xl border border-line bg-white p-6">
+              <h3 className="font-display text-lg font-bold">Between my accounts</h3>
+              <p className="text-sm text-espresso/60">Instant and free.</p>
+              <div className="mt-5 space-y-4">
+                <div>
+                  <label htmlFor="int-from" className={labelCls}>From</label>
+                  <select id="int-from" disabled={frozen} value={from} onChange={(e) => setFrom(e.target.value)} className={inputCls}>
+                    <option value="checking">Everyday Checking — {money(user.checking)}</option>
+                    <option value="savings">High-Yield Savings — {money(user.savings)}</option>
+                  </select>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="h-px flex-1 bg-line" />
+                  <button type="button" disabled={frozen} onClick={() => setFrom(to)} aria-label="Swap accounts" className="grid h-9 w-9 place-items-center rounded-full border border-line bg-white hover:bg-sand"><Icon name="ArrowLeftRight" size={16} className="rotate-90" /></button>
+                  <div className="h-px flex-1 bg-line" />
+                </div>
+                <div>
+                  <label className={labelCls}>To</label>
+                  <div className="rounded-xl border border-line bg-sand px-4 py-3 text-sm font-medium">{ACCT[to].name} — <span className="tabular-nums">{money(user[to])}</span></div>
+                </div>
+                <div>
+                  <label htmlFor="int-amt" className={labelCls}>Amount</label>
+                  <div className="relative"><span className="absolute left-4 top-1/2 -translate-y-1/2 text-espresso/50">$</span>
+                    <input id="int-amt" type="number" inputMode="decimal" min="0" step="0.01" disabled={frozen} value={amtI} onChange={(e) => setAmtI(e.target.value)} placeholder="0.00" className={inputCls + ' pl-8 tabular-nums'} />
+                  </div>
+                </div>
+              </div>
+              <button type="submit" disabled={frozen} className={btnPrimary + ' mt-5 w-full'}><Icon name="Zap" size={16} /> Transfer instantly</button>
+              <Msg m={msgI} />
+            </form>
+
+            <form onSubmit={submitExternal} className="rounded-3xl border border-line bg-white p-6">
+              <h3 className="font-display text-lg font-bold">Send to recipient</h3>
+              <p className="text-sm text-espresso/60">Pay a friend or a new payee.</p>
+              <div className="mt-5 space-y-4">
+                <div>
+                  <label htmlFor="rec" className={labelCls}>Recipient</label>
+                  <select id="rec" disabled={frozen} value={rec} onChange={(e) => setRec(e.target.value)} className={inputCls}>
+                    <option value="jordan">Jordan Lee</option>
+                    <option value="maya">Maya Patel</option>
+                    <option value="custom">+ New recipient…</option>
+                  </select>
+                </div>
+                {rec === 'custom' && (
+                  <div className="anim-fade grid gap-3 sm:grid-cols-2">
+                    <div><label htmlFor="cname" className={labelCls}>Full name</label><input id="cname" disabled={frozen} value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="Sam Rivera" className={inputCls} /></div>
+                    <div><label htmlFor="cacct" className={labelCls}>Email or account #</label><input id="cacct" disabled={frozen} value={custAcct} onChange={(e) => setCustAcct(e.target.value)} placeholder="sam@example.com" className={inputCls} /></div>
+                  </div>
+                )}
+                <div>
+                  <label htmlFor="ext-from" className={labelCls}>Pay from</label>
+                  <select id="ext-from" disabled={frozen} value={fromE} onChange={(e) => setFromE(e.target.value)} className={inputCls}>
+                    <option value="checking">Everyday Checking — {money(user.checking)}</option>
+                    <option value="savings">High-Yield Savings — {money(user.savings)}</option>
+                  </select>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="ext-amt" className={labelCls}>Amount</label>
+                    <div className="relative"><span className="absolute left-4 top-1/2 -translate-y-1/2 text-espresso/50">$</span>
+                      <input id="ext-amt" type="number" inputMode="decimal" min="0" step="0.01" disabled={frozen} value={amtE} onChange={(e) => setAmtE(e.target.value)} placeholder="0.00" className={inputCls + ' pl-8 tabular-nums'} />
+                    </div>
+                  </div>
+                  <div><label htmlFor="memo" className={labelCls}>Memo (optional)</label><input id="memo" disabled={frozen} value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="Dinner" className={inputCls} /></div>
+                </div>
+              </div>
+              <button type="submit" disabled={frozen} className={btnAccent + ' mt-5 w-full'}><Icon name="Send" size={16} /> Send money</button>
+              <Msg m={msgE} />
+            </form>
+          </div>
+
+          <section className="rounded-3xl border border-line bg-white p-6">
+            <h3 className="font-display text-lg font-bold">Recent transfers</h3>
+            <ul className="mt-3 divide-y divide-line">
+              {recent.length === 0 && <li className="py-6 text-sm text-espresso/50">No transfers yet.</li>}
+              {recent.map((t) => (
+                <li key={t.id} className="flex items-center justify-between gap-3 py-3">
+                  <div className="min-w-0"><p className="truncate text-sm font-semibold">{t.desc}</p><p className="text-xs text-espresso/50">{fmtShort(t.date)} • {t.ref}</p></div>
+                  <div className="flex items-center gap-3"><Badge status={t.status} /><span className="font-bold tabular-nums">{signed(t.amount)}</span></div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      );
+    }
+
+    function Cards({ V, user }) {
+      const toast = useToast();
+      const [reveal, setReveal] = useState(false);
+      const [last, setLast] = useState(null);
+      const pct = Math.min(100, Math.round((user.cardSpent / user.cardLimit) * 100));
+      const over = user.cardSpent > user.cardLimit;
+
+      const simulate = () => {
+        const res = V.simulatePurchase(user.id, 45);
+        setLast(res);
+        toast(res.message, res.ok ? 'success' : 'error');
+      };
+      const toggle = () => {
+        const res = V.toggleCardFreeze(user.id);
+        toast(res.message, 'info');
+      };
+
+      return (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="rounded-3xl border border-line bg-white p-6">
+            <DebitCard number={reveal ? '4532 8871 0394 4829' : '•••• •••• •••• 4829'} cvv={reveal ? '318' : '•••'} frozen={user.cardFrozen} />
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold">Vault Debit • <span className="tabular-nums">4829</span></p>
+                <p className="text-xs text-espresso/50">Linked to Everyday Checking</p>
+              </div>
+              <button onClick={() => setReveal(!reveal)} className={btnSecondary + ' !py-2.5'}>
+                <Icon name={reveal ? 'EyeOff' : 'Eye'} size={16} /> {reveal ? 'Hide Details' : 'Reveal Details'}
+              </button>
+            </div>
+          </section>
+
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-4 rounded-3xl border border-line bg-white p-6">
+              <div className="flex items-center gap-4">
+                <div className={`grid h-11 w-11 place-items-center rounded-2xl ${user.cardFrozen ? 'bg-[#DDE8F2] text-[#1F4A6E]' : 'bg-sand text-accent'}`}><Icon name="Snowflake" size={20} /></div>
+                <div>
+                  <p className="font-display font-bold">Freeze Card</p>
+                  <p className="text-sm text-espresso/60">{user.cardFrozen ? 'Frozen — purchases are declined.' : 'Pause spending instantly. Unfreeze any time.'}</p>
+                </div>
+              </div>
+              <Switch checked={user.cardFrozen} onChange={toggle} label="Freeze Card" />
+            </div>
+
+            <div className="rounded-3xl border border-line bg-white p-6">
+              <div className="flex items-baseline justify-between">
+                <p className="font-display font-bold">Monthly spending limit</p>
+                <p className="font-display text-xl font-extrabold tabular-nums">{money(user.cardLimit)}</p>
+              </div>
+              <input aria-label="Spending limit" type="range" min="500" max="10000" step="100" value={user.cardLimit} onChange={(e) => V.setCardLimit(user.id, e.target.value)} className="mt-4 w-full" />
+              <div className="flex justify-between text-xs text-espresso/50 tabular-nums"><span>$500</span><span>$10,000</span></div>
+              <div className="mt-4">
+                <div className="mb-1.5 flex justify-between text-sm"><span className="text-espresso/60">Spent this month</span><span className={`font-semibold tabular-nums ${over ? 'text-[#9B2C1C]' : ''}`}>{money(user.cardSpent)} <span className="text-espresso/40">({pct}%)</span></span></div>
+                <div className="h-2.5 overflow-hidden rounded-full bg-sand"><div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: over ? '#C8553D' : '#D97724' }} /></div>
+                {over && <p className="mt-2 text-xs text-[#9B2C1C]">Spend is above your limit — new purchases will be declined.</p>}
+              </div>
+            </div>
+
+            <div className="rounded-3xl border border-line bg-white p-6">
+              <p className="font-display font-bold">Test your card</p>
+              <p className="text-sm text-espresso/60">Try a purchase to see how your controls behave.</p>
+              <button onClick={simulate} className={btnPrimary + ' mt-4 w-full'}><Icon name="CreditCard" size={16} /> Simulate $45 Purchase</button>
+              {last && (
+                <p role="status" className={`anim-fade mt-4 flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm ${last.ok ? 'border-[#B9CDBF] bg-sage text-sagedeep' : 'border-[#E8B7A8] bg-[#FBEAE4] text-[#9B2C1C]'}`}>
+                  <Icon name={last.ok ? 'CircleCheck' : 'Ban'} size={16} className="mt-0.5" /> {last.message}
+                </p>
+              )}
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    function Bills({ V, user }) {
+      const toast = useToast();
+      const pay = (b) => {
+        const res = V.payBill(user.id, b.id);
+        toast(res.message, res.ok ? 'success' : 'error');
+      };
+      const due = user.bills.filter((b) => !b.paid).reduce((s, b) => s + b.amount, 0);
+      return (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-line bg-white p-6">
+            <div><p className="text-sm font-semibold text-espresso/60">Upcoming bills</p><p className="font-display text-3xl font-extrabold tabular-nums">{money(due)}</p></div>
+            <div className="text-right"><p className="text-sm font-semibold text-espresso/60">Paying from Everyday Checking</p><p className="font-semibold tabular-nums">{money(user.checking)} available</p></div>
+          </div>
+          <ul className="space-y-3">
+            {user.bills.map((b) => (
+              <li key={b.id} className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-line bg-white p-5">
+                <div className="flex items-center gap-4">
+                  <div className="grid h-12 w-12 place-items-center rounded-2xl bg-sand text-accent"><Icon name={b.icon} size={22} /></div>
+                  <div>
+                    <p className="font-display text-base font-bold">{b.name}</p>
+                    <p className="text-sm text-espresso/60">{b.desc}</p>
+                    <p className="text-xs text-espresso/50">{b.paid ? `Paid ${fmtDate(b.paidOn)}` : `Due ${fmtDate(b.due)}`}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-4">
+                  <p className="font-display text-xl font-extrabold tabular-nums">{money(b.amount)}</p>
+                  {b.paid ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-sage px-4 py-2.5 text-sm font-bold text-sagedeep"><Icon name="Check" size={16} /> Paid</span>
+                  ) : (
+                    <button onClick={() => pay(b)} disabled={user.frozen} aria-label={`Pay Now ${b.name}`} className={btnAccent + ' !py-2.5'}>Pay Now</button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+    }
+
+    function Customer({ V, session, go, signOut, onReset }) {
+      const user = V.db.users.alex;
+      const [tab, setTab] = useState('overview');
+      const hour = new Date().getHours();
+      const greet = hour < 12 ? 'Good morning' : hour < 19 ? 'Good afternoon' : 'Good evening';
+      const tabs = [['overview', 'Overview', 'LayoutDashboard'], ['transfers', 'Transfers', 'ArrowLeftRight'], ['cards', 'Cards', 'CreditCard'], ['bills', 'Pay Bills', 'Receipt']];
+      const pending = V.db.transfers.filter((t) => t.userId === user.id && t.status === 'pending').length;
+
+      return (
+        <div className="min-h-screen bg-cream">
+          <header className="border-b border-line bg-white">
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-3.5">
+              <Logo />
+              <div className="flex items-center gap-3">
+                {session.fromAdmin && <button className={btnAccent + ' !py-2'} onClick={() => go('admin', { role: 'admin' })}><Icon name="ArrowLeft" size={15} /> Back to Admin</button>}
+                <div className="hidden text-right sm:block"><p className="text-sm font-semibold leading-tight">{user.name}</p><p className="text-xs text-espresso/50">{session.fromAdmin ? 'Admin preview' : 'Personal account'}</p></div>
+                <div className="grid h-9 w-9 place-items-center rounded-full bg-sage text-sm font-bold text-sagedeep">{user.initials}</div>
+                <button onClick={signOut} className={btnSecondary + ' !px-4 !py-2'}><Icon name="LogOut" size={15} /> <span className="hidden sm:inline">Sign out</span></button>
+              </div>
+            </div>
+          </header>
+
+          <main className="mx-auto max-w-6xl space-y-6 px-5 py-8">
+            <div>
+              <h1 className="font-display text-3xl font-extrabold tracking-tight">{greet}, Alex</h1>
+              <p className="text-sm text-espresso/60">Here's where your money stands today.</p>
+            </div>
+
+            {user.frozen && (
+              <div role="alert" className="anim-fade flex gap-3 rounded-2xl border border-[#E8B7A8] bg-[#FBEAE4] p-4 text-[#7A2A1A]">
+                <Icon name="TriangleAlert" size={22} className="mt-0.5" />
+                <div>
+                  <p className="font-bold">Compliance notice: your account is frozen</p>
+                  <p className="text-sm">Outgoing transfers and bill payments are disabled while our compliance team completes a review. You can still receive funds and view your activity. Please contact support to resolve this.</p>
+                </div>
+              </div>
+            )}
+            {pending > 0 && (
+              <div className="flex items-center gap-3 rounded-2xl border border-[#F0CDA2] bg-[#FBE7CF] px-4 py-3 text-sm text-[#9A4F0C]">
+                <Icon name="Clock" size={18} /> You have {pending} transfer{pending > 1 ? 's' : ''} pending review.
+              </div>
+            )}
+
+            <div role="tablist" className="flex gap-1 overflow-x-auto rounded-full border border-line bg-white p-1">
+              {tabs.map(([k, l, ic]) => (
+                <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                  className={`inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 py-2.5 text-sm font-semibold transition ${tab === k ? 'bg-espresso text-white shadow' : 'text-espresso/70 hover:bg-sand'}`}>
+                  <Icon name={ic} size={16} /> {l}
+                </button>
+              ))}
+            </div>
+
+            <div key={tab} className="anim-fade">
+              {tab === 'overview' && <Overview user={user} setTab={setTab} />}
+              {tab === 'transfers' && <Transfers V={V} user={user} />}
+              {tab === 'cards' && <Cards V={V} user={user} />}
+              {tab === 'bills' && <Bills V={V} user={user} />}
+            </div>
+          </main>
+          <footer className="mx-auto max-w-6xl px-5 pb-8 text-center text-xs text-espresso/50">
+            Vault demo • No real money • <ResetButton onReset={onReset} className="text-espresso/60" />
+          </footer>
+        </div>
+      );
+    }
+
+    /* =====================================================================
+       ADMIN PORTAL
+    ===================================================================== */
+    function AdjustModal({ V, user, onClose }) {
+      const toast = useToast();
+      const [account, setAccount] = useState('checking');
+      const [mode, setMode] = useState('credit');
+      const [amount, setAmount] = useState('');
+      const [note, setNote] = useState('');
+      const [err, setErr] = useState('');
+      const submit = (e) => {
+        e.preventDefault();
+        const res = V.adminAdjust({ userId: user.id, account, mode, amount, note });
+        if (!res.ok) { setErr(res.message); return; }
+        toast(res.message, 'success');
+        onClose();
+      };
+      const modes = [['credit', 'Add Credit'], ['debit', 'Debit'], ['set', 'Set Balance']];
+      return (
+        <Modal title={`Adjust balance for ${user.name}`} onClose={onClose}>
+          <h3 className="pr-8 font-display text-xl font-bold">Adjust Balance / Add Credit</h3>
+          <p className="text-sm text-espresso/60">{user.name} • {user.email}</p>
+          <form onSubmit={submit} className="mt-5 space-y-4">
+            <div>
+              <label htmlFor="adj-acct" className={labelCls}>Account</label>
+              <select id="adj-acct" value={account} onChange={(e) => setAccount(e.target.value)} className={inputCls}>
+                <option value="checking">Everyday Checking — {money(user.checking)}</option>
+                <option value="savings">High-Yield Savings — {money(user.savings)}</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-3 gap-1 rounded-full border border-line bg-sand p-1">
+              {modes.map(([k, l]) => (
+                <button type="button" key={k} onClick={() => setMode(k)} className={`rounded-full px-2 py-2 text-xs font-semibold transition ${mode === k ? 'bg-espresso text-white' : 'text-espresso/70'}`}>{l}</button>
+              ))}
+            </div>
+            <div>
+              <label htmlFor="adj-amt" className={labelCls}>{mode === 'set' ? 'New balance' : 'Amount'}</label>
+              <div className="relative"><span className="absolute left-4 top-1/2 -translate-y-1/2 text-espresso/50">$</span>
+                <input id="adj-amt" type="number" min="0" step="0.01" autoFocus value={amount} onChange={(e) => { setAmount(e.target.value); setErr(''); }} placeholder="0.00" className={inputCls + ' pl-8 tabular-nums'} />
+              </div>
+            </div>
+            <div><label htmlFor="adj-note" className={labelCls}>Reason (audit log)</label><input id="adj-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Goodwill credit" className={inputCls} /></div>
+            {err && <p role="alert" className="rounded-xl border border-[#E8B7A8] bg-[#FBEAE4] px-3 py-2 text-sm text-[#9B2C1C]">{err}</p>}
+            <div className="flex gap-2">
+              <button type="button" onClick={onClose} className={btnSecondary + ' flex-1'}>Cancel</button>
+              <button type="submit" className={btnPrimary + ' flex-1'}>Apply</button>
+            </div>
+          </form>
+        </Modal>
+      );
+    }
+
+    function Admin({ V, go, signOut, onReset }) {
+      const toast = useToast();
+      const [adjust, setAdjust] = useState(null);
+      const users = USER_ORDER.map((id) => V.db.users[id]);
+      const pending = V.db.transfers.filter((t) => t.status === 'pending').reverse(); // oldest first
+      const resolved = V.db.transfers.filter((t) => t.status !== 'pending').slice(0, 5);
+      const frozenN = users.filter((u) => u.frozen).length;
+      const deposits = users.reduce((s, u) => s + u.checking + u.savings, 0) + pending.reduce((s, t) => s + t.amount, 0);
+
+      const kpis = [
+        ['Total Deposits', money(deposits), 'Landmark', 'Across all customer accounts', 'bg-sage text-sagedeep'],
+        ['Active Users', String(users.length - frozenN), 'Users', `of ${users.length} customers`, 'bg-sand text-espresso'],
+        ['Pending Transfers', String(pending.length), 'Clock', pending.length ? `${money(pending.reduce((s, t) => s + t.amount, 0))} awaiting review` : 'Queue is clear', 'bg-[#FBE7CF] text-[#9A4F0C]'],
+        ['Frozen Accounts', String(frozenN), 'Snowflake', frozenN ? 'Compliance holds active' : 'No holds', 'bg-[#DDE8F2] text-[#1F4A6E]']
+      ];
+
+      const run = (res) => toast(res.message, res.ok ? 'success' : 'error');
+
+      return (
+        <div className="min-h-screen bg-cream">
+          <header className="bg-espresso text-white">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-4">
+              <div className="flex items-center gap-3"><Logo dark /><span className="rounded-full bg-accent/20 px-3 py-1 text-xs font-bold uppercase tracking-wider text-accent">Admin Operations</span></div>
+              <div className="flex items-center gap-2">
+                <button onClick={() => go('customer', { role: 'admin', fromAdmin: true })} className={btnBase + ' bg-white/10 !py-2 text-white hover:bg-white/20'}><Icon name="Users" size={15} /> Switch to Customer View</button>
+                <button onClick={signOut} className={btnBase + ' border border-white/20 !py-2 text-white hover:bg-white/10'}><Icon name="LogOut" size={15} /> Sign out</button>
+              </div>
+            </div>
+          </header>
+
+          <main className="mx-auto max-w-7xl space-y-8 px-5 py-8">
+            <div>
+              <h1 className="font-display text-3xl font-extrabold tracking-tight">Operations overview</h1>
+              <p className="text-sm text-espresso/60">Changes apply instantly and show up in the customer portal.</p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {kpis.map(([l, v, ic, sub, tone]) => (
+                <div key={l} className="rounded-3xl border border-line bg-white p-5">
+                  <div className="flex items-center justify-between"><p className="text-sm font-semibold text-espresso/60">{l}</p><span className={`grid h-9 w-9 place-items-center rounded-xl ${tone}`}><Icon name={ic} size={17} /></span></div>
+                  <p className="mt-3 font-display text-3xl font-extrabold tabular-nums">{v}</p>
+                  <p className="mt-1 text-xs text-espresso/50">{sub}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Customer directory */}
+            <section>
+              <h2 className="font-display text-xl font-bold">Customer Directory</h2>
+              <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                {users.map((u) => (
+                  <article key={u.id} data-testid={`user-${u.id}`} className="rounded-3xl border border-line bg-white p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="grid h-11 w-11 place-items-center rounded-full bg-sage font-bold text-sagedeep">{u.initials}</div>
+                        <div><p className="font-display font-bold leading-tight">{u.name}</p><p className="text-xs text-espresso/50">{u.email}</p></div>
+                      </div>
+                      <div className="flex flex-col items-end gap-1.5">
+                        <Badge status={u.frozen ? 'frozen' : 'active'}>{u.frozen ? 'Account Frozen' : 'Account Active'}</Badge>
+                        <Badge status={u.cardFrozen ? 'frozen' : 'active'}>{u.cardFrozen ? 'Card Frozen' : 'Card Active'}</Badge>
+                      </div>
+                    </div>
+                    <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                      <div className="rounded-2xl bg-cream p-3"><p className="text-xs text-espresso/50">Checking</p><p className="font-bold tabular-nums">{money(u.checking)}</p></div>
+                      <div className="rounded-2xl bg-cream p-3"><p className="text-xs text-espresso/50">Savings</p><p className="font-bold tabular-nums">{money(u.savings)}</p></div>
+                    </div>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <button onClick={() => setAdjust(u.id)} className={btnPrimary + ' !px-4 !py-2'}><Icon name="Plus" size={15} /> Adjust Balance / Add Credit</button>
+                      <button onClick={() => run(V.adminToggleFreeze(u.id))} className={(u.frozen ? btnSecondary : btnDanger) + ' !px-4 !py-2'}>
+                        <Icon name="Snowflake" size={15} /> {u.frozen ? 'Unfreeze Account' : 'Freeze Account'}
+                      </button>
+                      <button onClick={() => run(V.adminToggleCard(u.id))} className={btnSecondary + ' !px-4 !py-2'}>
+                        <Icon name="CreditCard" size={15} /> {u.cardFrozen ? 'Unfreeze Card' : 'Freeze Card'}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+
+            {/* Approval queue */}
+            <section className="rounded-3xl border border-line bg-white p-6">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-xl font-bold">Transfer Approval Queue</h2>
+                <span className="rounded-full bg-sand px-3 py-1 text-xs font-semibold">Over {money(REVIEW_LIMIT)}</span>
+              </div>
+              {pending.length === 0 ? (
+                <div className="mt-4 grid place-items-center rounded-2xl border border-dashed border-line py-10 text-center">
+                  <Icon name="CircleCheck" size={26} className="text-sagedeep" />
+                  <p className="mt-2 font-semibold">No transfers awaiting review</p>
+                  <p className="text-sm text-espresso/50">Large customer transfers will appear here.</p>
+                </div>
+              ) : (
+                <div className="mt-4 overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-left text-sm">
+                    <thead><tr className="border-b border-line text-xs uppercase tracking-wide text-espresso/50"><th className="py-2.5 pr-3 font-semibold">ID</th><th className="py-2.5 pr-3 font-semibold">Customer</th><th className="py-2.5 pr-3 font-semibold">Recipient</th><th className="py-2.5 pr-3 font-semibold">Submitted</th><th className="py-2.5 pr-3 text-right font-semibold">Amount</th><th className="py-2.5 text-right font-semibold">Decision</th></tr></thead>
+                    <tbody>
+                      {pending.map((t) => (
+                        <tr key={t.id} className="border-b border-line/70">
+                          <td className="py-3 pr-3 font-mono text-xs">{t.id}</td>
+                          <td className="py-3 pr-3 font-semibold">{V.db.users[t.userId].name}<p className="text-xs font-normal text-espresso/50">from {ACCT[t.from].name}</p></td>
+                          <td className="py-3 pr-3">{t.recipient}{t.memo && <p className="text-xs text-espresso/50">“{t.memo}”</p>}</td>
+                          <td className="whitespace-nowrap py-3 pr-3 text-espresso/60">{fmtShort(t.createdAt)}</td>
+                          <td className="py-3 pr-3 text-right font-bold tabular-nums">{money(t.amount)}</td>
+                          <td className="py-3 text-right">
+                            <div className="flex justify-end gap-2">
+                              <button onClick={() => run(V.resolveTransfer(t.id, true))} className={btnBase + ' bg-sagedeep !px-4 !py-2 text-white hover:bg-[#244838]'}><Icon name="Check" size={15} /> Approve</button>
+                              <button onClick={() => run(V.resolveTransfer(t.id, false))} className={btnDanger + ' !px-4 !py-2'}><Icon name="X" size={15} /> Reject</button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {resolved.length > 0 && (
+                <div className="mt-5 border-t border-line pt-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-espresso/50">Recently resolved</p>
+                  <ul className="mt-2 divide-y divide-line">
+                    {resolved.map((t) => (
+                      <li key={t.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                        <span><span className="font-mono text-xs text-espresso/50">{t.id}</span> • {V.db.users[t.userId].name} → {t.recipient}</span>
+                        <span className="flex items-center gap-3"><Badge status={t.status} /><span className="font-semibold tabular-nums">{money(t.amount)}</span></span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+
+            {/* Audit log */}
+            <section className="rounded-3xl border border-line bg-white p-6">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-xl font-bold">Audit Log</h2>
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-sagedeep"><span className="h-2 w-2 animate-pulse rounded-full bg-sagedeep" /> Live</span>
+              </div>
+              <ul className="mt-4 max-h-96 divide-y divide-line overflow-y-auto">
+                {V.db.audit.length === 0 && <li className="py-8 text-center text-sm text-espresso/50">No admin actions yet.</li>}
+                {V.db.audit.map((a) => (
+                  <li key={a.id} className="flex flex-wrap items-start gap-x-4 gap-y-1 py-3 text-sm">
+                    <span className="w-28 shrink-0 text-xs text-espresso/50 tabular-nums">{fmtShort(a.ts)}</span>
+                    <span className="inline-flex shrink-0 rounded-full bg-sand px-2.5 py-0.5 text-xs font-bold">{a.action}</span>
+                    <span className="min-w-0 flex-1"><span className="font-semibold">{a.target}</span> <span className="text-espresso/60">— {a.detail}</span> <span className="text-xs text-espresso/40">by {a.actor}</span></span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </main>
+
+          <footer className="mx-auto max-w-7xl px-5 pb-8 text-center text-xs text-espresso/50">
+            Vault demo • No real money • <ResetButton onReset={onReset} className="text-espresso/60" />
+          </footer>
+          {adjust && <AdjustModal V={V} user={V.db.users[adjust]} onClose={() => setAdjust(null)} />}
+        </div>
+      );
+    }
+
+    /* =====================================================================
+       APP ROOT
+    ===================================================================== */
+    function App() {
+      const V = useVault();
+      const toast = useToast();
+      const [session, setS] = useState(loadSession);
+
+      const setSession = (s) => {
+        setS(s);
+        try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (e) {}
+        window.scrollTo(0, 0);
+      };
+      const go = (view, extra = {}) => setSession({ ...defaultSession, role: session.role, ...extra, view });
+      const signIn = (role) => setSession({ ...defaultSession, view: role === 'admin' ? 'admin' : 'customer', role, loginRole: role });
+      const signOut = () => setSession({ ...defaultSession });
+      const onReset = () => {
+        V.reset();
+        setSession({ ...defaultSession });
+        toast('Demo data reset to defaults.', 'success');
+      };
+
+      let view = session.view;
+      if (view === 'customer' && !session.role) view = 'login';
+      if (view === 'admin' && session.role !== 'admin') view = 'login';
+
+      useEffect(() => { document.body.dataset.view = view; }, [view]);
+
+      if (view === 'login') return <Login key={session.loginRole + String(session.prefill)} session={session} go={go} signIn={signIn} />;
+      if (view === 'customer') return <Customer V={V} session={session} go={go} signOut={signOut} onReset={onReset} />;
+      if (view === 'admin') return <Admin V={V} go={go} signOut={signOut} onReset={onReset} />;
+      return <Landing go={go} onReset={onReset} />;
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(
+      <ToastProvider><App /></ToastProvider>
+    );
+  </script>
+</body>
+</html>
